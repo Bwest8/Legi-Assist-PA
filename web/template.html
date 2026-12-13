@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Legi-Assist PA | Legislative impact review</title>
+<style>__USWDS__
+__STYLES__</style>
+</head>
+<body>
+<a class="usa-skipnav" href="#main">Skip to main content</a>
+<a class="usa-skipnav" href="#detail">Skip to selected measure</a>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="filters" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2z"/></symbol>
+  <symbol id="open" viewBox="0 0 24 24"><path d="M13 5h6v6m0-6L9 15M9 6H4v14h14v-5"/></symbol>
+</svg>
+<header>
+  <div class="wrap spread">
+    <div class="flex">
+      <svg viewBox="0 0 48 48" width="43" height="43" aria-hidden="true"><path fill="#ffbe2e" d="M14 3h20l1 6h10l-8 34H11L3 9h10Z"/><path fill="#162e51" d="M14 33h20v3H14zm2-10h3v9h-3zm6.5 0h3v9h-3zm6.5 0h3v9h-3zM13 20l11-7 11 7v2H13z"/></svg>
+      <strong class="brand">Legi-Assist PA</strong>
+      <span class="byline">Independent legislative research</span>
+    </div>
+    <div class="tools flex">
+      <button id="saved" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg> Saved <span id="savedCount">0</span></button>
+      <button id="about" aria-haspopup="dialog">About</button>
+    </div>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section id="intro" class="spread" aria-labelledby="heading">
+    <div><h1 id="heading">Legislative impact review</h1>
+    <div class="small meta"><span id="session">Pennsylvania General Assembly</span><span id="total" role="status">Opening session…</span></div></div>
+    <button class="usa-button" id="export" disabled><svg class="icon" aria-hidden="true"><use href="#download"/></svg>Export CSV</button>
+  </section>
+  <noscript>This offline explorer needs JavaScript to display the included session.</noscript>
+  <div class="views" role="group" aria-label="Legislation views">
+    <button id="browse">All legislation <span id="allN"></span></button>
+    <button id="brief">PDE briefs <span id="briefN"></span></button>
+    <button id="pims">PIMS references <span id="pimsN"></span></button>
+  </div>
+  <section class="controls" aria-label="Find legislation">
+    <div class="query"><label class="usa-label" for="q">Search legislation</label>
+    <div class="searchbox"><svg class="icon" aria-hidden="true"><use href="#search"/></svg><input class="usa-input" id="q" type="search" placeholder="Bill, keyword, sponsor or committee"></div></div>
+    <div><label for="agency" class="usa-label">Department</label><select id="agency" class="usa-select"><option value="">All departments</option></select></div>
+    <div><label for="signal" class="usa-label">Impact signal</label><select id="signal" class="usa-select"><option value="">All signals</option></select></div>
+    <div class="flex actions"><button class="usa-button usa-button--outline" id="toggle" aria-expanded="false" aria-controls="extra"><svg class="icon" aria-hidden="true"><use href="#filters"/></svg><span id="filterLabel">More filters</span></button>
+    <button id="reset" class="clear">Reset</button></div>
+    <div id="extra" hidden>
+      <div><label for="kind" class="usa-label">Measure type</label><select id="kind" class="usa-select"><option value="">All measures</option><option value="HB">House bills</option><option value="SB">Senate bills</option><option value="HR">House resolutions</option><option value="SR">Senate resolutions</option></select></div>
+      <div><label for="topic" class="usa-label">Topic</label><select id="topic" class="usa-select"><option value="">All topics</option></select></div>
+      <div><label for="filter" class="usa-label">Record filter</label><select id="filter" class="usa-select"><option value="">All records</option><option value="act">Enacted acts</option><option value="fiscal">Fiscal notes</option><option value="actuarial">Actuarial notes</option><option value="reverted">Restored prints</option><option value="has_text">Text included</option><option value="saved">Saved bills</option></select></div>
+    </div>
+  </section>
+  <div class="grid">
+    <section class="panel" id="results" aria-label="Results">
+      <div class="spread" id="toolbar"><strong id="count" role="status" aria-live="polite"></strong>
+      <label for="sort" class="usa-sr-only">Sort results</label>
+      <select id="sort"><option value="score">Review priority</option><option value="text">Text included first</option><option value="date">Latest update</option><option value="num">Bill number</option></select></div>
+      <div id="list"></div>
+    </section>
+    <article class="panel" id="detail" aria-label="Selected measure" tabindex="-1"></article>
+  </div>
+  <div id="announce" class="usa-sr-only" role="status"></div>
+</main>
+<footer class="wrap spread small"><span id="coverage"></span><a href="https://www.palegis.us/data" target="_blank" rel="noopener">Pennsylvania General Assembly data ↗</a></footer>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="spread"><h2 id="guideTitle">About Legi-Assist PA</h2><form method="dialog"><button class="clear" autofocus>Close</button></form></div>
+  <p>This independent, open-source tool helps you review Pennsylvania legislation. Always verify obligations and effective dates against official sources.</p>
+  <h3>What’s included</h3><p id="scope"></p>
+  <p>PDE briefs identify issues for the Pennsylvania Department of Education. PIMS references include additions, deletions and unchanged mentions of the Pennsylvania Information Management System.</p>
+  <h3>How review priority works</h3>
+  <p>Scores use the strongest term matched for each agency. Metadata matches score up to 60. Explicit agency names in the text score 75 to 95. A change mentioning PIMS scores 100 for PDE. High scores indicate what to review first.</p>
+  <p>Saved measures stay in this browser when local storage is available. CSV exports contain the entire filtered list.</p>
+  <details><summary>Credits and licenses</summary><p>Adapted from <a href="https://github.com/Maryland-State-Innovation-Team/Legi-Assist" target="_blank" rel="noopener">Maryland Legi-Assist</a>. Uses components and fonts from <a href="https://designsystem.digital.gov/" target="_blank" rel="noopener">USWDS 3.14.0</a>.</p><pre>__CREDITS__</pre></details>
+</dialog>
+<script type="application/json" id="payload">{"__PACKED_DETAILS__":0}</script>
+<script>
+__SCRIPT__
+</script>
+</body></html>

@@ -1,0 +1,2 @@
+# Optional for PDF fallback and note extraction
+PyMuPDF>=1.25,<3

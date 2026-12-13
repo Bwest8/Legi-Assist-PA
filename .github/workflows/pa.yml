@@ -1,0 +1,69 @@
+name: Pennsylvania legislation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      gemini:
+        description: 'Run billable Gemini analysis on the PA brief set'
+        type: boolean
+        default: false
+      session:
+        description: 'PA session identifier'
+        default: '2025_0'
+        required: true
+  schedule:
+    - cron: '17 3 * * 2-6'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+  snapshot:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PA_SESSION: ${{ inputs.session || '2025_0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements.txt
+      - name: Analyze PA briefs with Gemini
+        if: github.event_name == 'workflow_dispatch' && inputs.gemini && github.ref == 'refs/heads/main'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          DECISION_MODEL: ${{ vars.DECISION_MODEL }}
+        run: python run_pipeline.py --session "$PA_SESSION" --briefs --notes --ai --workers 1
+      - if: github.event_name != 'workflow_dispatch' || !inputs.gemini || github.ref != 'refs/heads/main'
+        run: python run_pipeline.py --session "$PA_SESSION" --briefs --notes
+      - run: node tests/explorer.mjs "data/$PA_SESSION/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pa-legislation
+          path: |
+            data/*/index.html
+            data/*/impact.csv
+            data/*/pde_review.csv
+          retention-days: 7
