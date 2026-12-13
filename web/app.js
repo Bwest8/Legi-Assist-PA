@@ -160,16 +160,21 @@ async function show(b,moveFocus=false){
     html+='<p class="small">Classification · '+esc(a.decision_model)+' · Model confidence</p>';
     for(const [key,title] of [['topic','Primary topic'],['reporting','PDE reporting']]){
      const item=a.decisions[key];
-     html+=label(title)+esc(item.label)+' · '+(100*item.confidence).toFixed(1)+'%'+(item.review?' <strong>Review needed</strong>':'');
+     if(!item)continue;
+     const alt=item.probabilities?Object.entries(item.probabilities).filter(([k,v])=>k!==item.choice&&v>=.15).slice(0,2).map(([k,v])=>k.replace(/_/g,' ')+' ('+(100*v).toFixed(0)+'%)').join(', '):'';
+     html+=label(title)+esc(item.label)+' · '+(100*item.confidence).toFixed(1)+'%'+(item.review?' <strong>Review needed</strong>':'')+(alt?'<div class="small">Also considered: '+esc(alt)+'</div>':'');
     }
    }
-   html+='<p class="small">AI draft · '+esc(a.model)+' · Verify each claim.</p>'+esc(a.summary)+
-    (a.relevance?label('Responsible party')+esc(a.responsible_party)+label('Stakeholders')+esc(a.stakeholders)+
-     label('Effective date')+esc(a.effective_date)+label('Start year / sunset year')+(a.start_year??'—')+' / '+(a.end_year??'—')+
-     label('Education reporting')+esc(a.reporting_impact)+label('Agency relevance')+
-     (a.relevance.map(r=>'<div class="line"><strong>'+esc(r.code)+' · '+r.rating+'/5</strong> '+esc(r.reason)+'<blockquote>'+quoteText(r.excerpt)+'</blockquote></div>').join('')||'None identified')+
-     (a.funding===0?'':label('Estimated dollar impact')+(a.funding==null?'Unknown':a.funding.toLocaleString('en-US',{style:'currency',currency:'USD'})))
-     :label('Agencies')+esc(a.agencies.join(', ')))+label('Fiscal impact')+esc(a.fiscal_impact)+label('Bill excerpt')+quoteText(a.excerpt)+links
+   if(a.summary){
+    html+='<p class="small">AI draft · '+esc(a.model)+' · Verify each claim.</p>'+esc(a.summary)+
+     (a.relevance?label('Responsible party')+esc(a.responsible_party)+label('Stakeholders')+esc(a.stakeholders)+
+      label('Effective date')+esc(a.effective_date)+label('Start year / sunset year')+(a.start_year??'—')+' / '+(a.end_year??'—')+
+      label('Education reporting')+esc(a.reporting_impact)+label('Agency relevance')+
+      (a.relevance.map(r=>'<div class="line"><strong>'+esc(r.code)+' · '+r.rating+'/5</strong> '+esc(r.reason)+'<blockquote>'+quoteText(r.excerpt)+'</blockquote></div>').join('')||'None identified')+
+      (a.funding===0?'':label('Estimated dollar impact')+(a.funding==null?'Unknown':a.funding.toLocaleString('en-US',{style:'currency',currency:'USD'})))
+      :label('Agencies')+esc(a.agencies.join(', ')))+label('Fiscal impact')+esc(a.fiscal_impact)+label('Bill excerpt')+quoteText(a.excerpt);
+   }
+   html+=links
   }
   $('body').innerHTML=html;
   if(i===4)passages(d.impact)
@@ -217,6 +222,8 @@ unpack('__PACKED_INDEX__').then(data=>{
  [...new Set(all.flatMap(b=>b.topics))].sort().forEach(t=>$('topic').add(new Option(t,t)));
  if(all.some(b=>b.has_ai))$('filter').add(new Option('AI analysis available','has_ai'));
  if(all.some(b=>b.ai_review))$('filter').add(new Option('AI classification needs review','ai_review'));
+ if(all.some(b=>b.ai_topic_review))$('filter').add(new Option('AI topic needs review','ai_topic_review'));
+ if(all.some(b=>b.ai_reporting_review))$('filter').add(new Option('AI reporting needs review','ai_reporting_review'));
  for(const key of ['topic','reporting']){
   const options=new Set(all.filter(b=>b.ai).map(b=>'AI '+key+' · '+b.ai[key].label));
   [...options].sort().forEach(t=>$('topic').add(new Option(t,t)))

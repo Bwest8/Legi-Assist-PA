@@ -89,18 +89,20 @@ file and run the command below. Shell variables take priority over `.env.local`,
 Never put a key in HTML, a command argument, a commit or an issue.
 
 ```bash
+python run_pipeline.py --bill SB1014 --notes --estimate
 python run_pipeline.py --bill SB1014 --notes --ai --workers 1
 ```
 
 Open the generated HTML, choose All legislation and find SB 1014. Select **AI analysis**.
 Under More filters, Topic includes separate AI topic and AI reporting options. Record
-filter can restrict the list to analyzed bills or uncertain classifications. CSV exports
+filter can restrict the list to analyzed bills or uncertain topic/reporting classifications. CSV exports
 include both decisions, confidence values, review flags and agency ratings.
 The detailed analysis is also available in legislation.json.
 
-- **AI_MODEL** defaults to `gemini-3.8-flash`. It summarizes obligations, responsible parties, stakeholders, implementation dates, education reporting, fiscal effects and relevance to eight PA departments. Ratings range from 1 for incidental relevance to 5 for direct implementation. Each rating requires a matching excerpt. Missing matching fiscal notes leave funding unknown. A single dollar estimate can obscure time periods or offsetting impacts. Read the note.
-- **DECISION_MODEL** defaults to `gemini-decision-1`. One [Decisions API](https://aistudio.google.com/docs/decisions-api) request independently classifies the native bill text by main topic and PDE reporting impact. Neither classification changes the rule-based scores. Confidence below 75%, Other or insufficient evidence triggers review. This threshold is a starting point and has not been validated on PA bills.
-- The flag sends selected public documents to Google and may incur charges. Start small. Each uncached bill can trigger two requests. Cache entries depend on the model and request content. A failed decision can be retried without repeating a successful summary. Avoid --refresh unless you intend to repeat calls. Oversized inputs and unavailable models may fail. Check errors.json and rerun the same command after resolving errors. Only validated pairs appear in the viewer. Generated statements require human verification.
+- **AI_MODEL** defaults to `gemini-3.8-flash`. It summarizes obligations, responsible parties, stakeholders, implementation dates, education reporting, fiscal effects and relevance to eight PA departments. Ratings range from 1 for incidental relevance to 5 for direct implementation. Each rating requires a matching excerpt. Missing matching fiscal notes leave funding unknown, and state `$0` notes with local or indeterminate costs remain null for `funding`. A single dollar estimate can obscure time periods or offsetting impacts. Read the note. Set `THINKING_LEVEL` (or `--thinking-level low|medium|high`) to control Flash reasoning effort.
+- **DECISION_MODEL** defaults to `gemini-decision-1`. One [Decisions API](https://aistudio.google.com/docs/decisions-api) request independently classifies the native bill text by main topic and PDE reporting impact (including additions, revisions and bracketed repeals) and retains runner-up probabilities. Neither classification changes the rule-based scores. Confidence below 75%, Other or insufficient evidence triggers review. This threshold is a starting point and has not been validated on PA bills.
+- **Cost control and offline reuse**: Use `--estimate` to preview uncached call counts, estimated tokens and USD cost before making live requests (works offline with cached documents). Use `--decisions-only` to run or estimate only the lower-cost Decisions API triage step, `--short-quotes` to request stricter 4–8 word verbatim excerpts on retries, and `--cached-ai` to rebuild the viewer from validated cached Gemini entries offline without an API key.
+- The `--ai` flag sends selected public documents to Google and may incur charges. Start small. Each uncached bill can trigger two requests, with bounded backoff on transient HTTP 429/5xx responses. Cache entries depend on the model, thinking level and request content. A failed decision can be retried without repeating a successful summary. Avoid --refresh unless you intend to repeat calls. Oversized inputs and unavailable models may fail. Check errors.json and rerun the same command after resolving errors. Only validated pairs appear in the viewer. Generated statements require human verification.
 
 ### GitHub Actions
 

@@ -101,11 +101,17 @@ if(process.argv[3]==='fixture'){
   node('reset').onclick();
   node('topic').value='AI topic · Education and schools';node('topic').onchange();
   assert.equal(test('rows.length'),1);
+  node('filter').value='ai_reporting_review';node('filter').onchange();
+  assert.equal(test('rows.length'),1);
+  node('filter').value='ai_topic_review';node('filter').onchange();
+  assert.equal(test('rows.length'),0);
+  node('filter').value='';node('filter').onchange();
   const tabs=[{dataset:{tab:5},setAttribute(){}}];
   document.querySelectorAll=()=>tabs;
   await test('show(active)');
   tabs[0].onclick();
   assert.match(node('body').innerHTML,/Review needed/);
+  assert.match(node('body').innerHTML,/Also considered: budget \(22%\)/);
   assert.match(node('body').innerHTML,/PDE · 4\/5/);
   assert.doesNotMatch(node('body').innerHTML,/<script>/);
   node('export').onclick();
