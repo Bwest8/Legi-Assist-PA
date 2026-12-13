@@ -10,7 +10,13 @@ const date=b=>b.last_updated?new Date(b.last_updated).toLocaleDateString('en-US'
 const icon=id=>'<svg class="icon" aria-hidden="true"><use href="#'+id+'"/></svg>';
 const link=(url,text)=>url?'<a class="source" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(text)+icon('open')+'</a>':'';
 const label=text=>'<div class="label">'+esc(text)+'</div>';
-const badge=b=>b.act?'<span class="tag act">'+esc(b.act)+'</span>':'';
+const badge=b=>{
+ const out=[];
+ if(b.act)out.push('<span class="tag act">'+esc(b.act)+'</span>');
+ if(b.ai_review)out.push('<span class="tag warn">Review</span>');
+ else if(b.has_ai)out.push('<span class="tag ai">AI</span>');
+ return out.length?'<span class="badges">'+out.join('')+'</span>':''
+};
 const title=b=>b.subject||b.title||code(b);
 const fiscal=b=>b.notes.some(n=>n.label.includes('Fiscal'));
 const name=s=>s.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
@@ -48,9 +54,10 @@ function render(){
  updateSaved();
  const extraN=['filter','topic','kind'].filter(id=>$(id).value).length;
  $('filterLabel').textContent='More filters'+(extraN?' ('+extraN+')':'');
- $('browse').setAttribute('aria-pressed',!signal&&!agency&&$('filter').value!=='saved');
+ $('browse').setAttribute('aria-pressed',!signal&&!agency&&!['saved','has_ai'].includes($('filter').value));
  $('brief').setAttribute('aria-pressed',signal==='PDE briefs');
  $('pims').setAttribute('aria-pressed',signal==='PIMS mentioned');
+ $('aiView').setAttribute('aria-pressed',!signal&&!agency&&$('filter').value==='has_ai');
  const query=$('q').value.trim().toLowerCase().replace(/\b([hs][br])\s+(?=\d)/g,'$1').replace(/\b([hs][br])0+(\d+)/g,'$1$2');
  const filter=$('filter').value,kind=$('kind').value,topic=$('topic').value,sort=$('sort').value;
  rows=all.filter(b=>(!agency||b.scores[agency])&&(!signal||b.signals.includes(signal))&&b.BillNumber.startsWith(kind)&&(!topic||b.topics.includes(topic)||topic==='AI topic · '+b.ai?.topic.label||topic==='AI reporting · '+b.ai?.reporting.label)&&
@@ -157,22 +164,27 @@ async function show(b,moveFocus=false){
   }else if(i===4){html+=impactPanel(b,d)}else{
    const a=d.analysis;
    if(a.decisions){
-    html+='<p class="small">Classification · '+esc(a.decision_model)+' · Model confidence</p>';
+    html+='<div class="ai-section"><div class="ai-meta"><span class="small">Classification · '+esc(a.decision_model)+'</span><span class="small">Model confidence</span></div><div class="ai-grid">';
     for(const [key,title] of [['topic','Primary topic'],['reporting','PDE reporting']]){
      const item=a.decisions[key];
      if(!item)continue;
+     const pct=Math.max(0,Math.min(100,100*item.confidence));
      const alt=item.probabilities?Object.entries(item.probabilities).filter(([k,v])=>k!==item.choice&&v>=.15).slice(0,2).map(([k,v])=>k.replace(/_/g,' ')+' ('+(100*v).toFixed(0)+'%)').join(', '):'';
-     html+=label(title)+esc(item.label)+' · '+(100*item.confidence).toFixed(1)+'%'+(item.review?' <strong>Review needed</strong>':'')+(alt?'<div class="small">Also considered: '+esc(alt)+'</div>':'');
+     html+='<div class="ai-card'+(item.review?' review':'')+'"><div class="kicker">'+esc(title)+'</div><div class="decision">'+esc(item.label)+'</div><div class="conf-row"><span class="tag">'+pct.toFixed(1)+'% confidence</span>'+(item.review?'<span class="tag warn">Review needed</span>':'')+'</div><div class="ai-bar" aria-hidden="true"><span style="width:'+pct.toFixed(1)+'%"></span></div>'+(alt?'<div class="small" style="margin-top:.45rem">Also considered: '+esc(alt)+'</div>':'')+'</div>';
     }
+    html+='</div></div>';
    }
    if(a.summary){
-    html+='<p class="small">AI draft · '+esc(a.model)+' · Verify each claim.</p>'+esc(a.summary)+
-     (a.relevance?label('Responsible party')+esc(a.responsible_party)+label('Stakeholders')+esc(a.stakeholders)+
-      label('Effective date')+esc(a.effective_date)+label('Start year / sunset year')+(a.start_year??'—')+' / '+(a.end_year??'—')+
-      label('Education reporting')+esc(a.reporting_impact)+label('Agency relevance')+
-      (a.relevance.map(r=>'<div class="line"><strong>'+esc(r.code)+' · '+r.rating+'/5</strong> '+esc(r.reason)+'<blockquote>'+quoteText(r.excerpt)+'</blockquote></div>').join('')||'None identified')+
-      (a.funding===0?'':label('Estimated dollar impact')+(a.funding==null?'Unknown':a.funding.toLocaleString('en-US',{style:'currency',currency:'USD'})))
-      :label('Agencies')+esc(a.agencies.join(', ')))+label('Fiscal impact')+esc(a.fiscal_impact)+label('Bill excerpt')+quoteText(a.excerpt);
+    html+='<div class="ai-section"><div class="ai-meta"><span class="small">AI draft · '+esc(a.model)+' · Verify each claim against official text.</span></div><div class="ai-summary">'+esc(a.summary)+'</div>';
+    if(a.relevance){
+     html+='<div class="facts"><div>'+label('Responsible party')+esc(a.responsible_party)+'</div><div>'+label('Stakeholders')+esc(a.stakeholders)+'</div><div>'+label('Effective date')+esc(a.effective_date)+'</div><div>'+label('Start / sunset year')+(a.start_year??'—')+' / '+(a.end_year??'—')+'</div></div>';
+     html+=label('Education reporting')+'<p>'+esc(a.reporting_impact)+'</p>';
+     html+=label('Agency relevance ('+a.relevance.length+')')+(a.relevance.map(r=>'<div class="agency-card"><div class="agency-head"><span class="tag '+(r.rating>=4?'high':'ai')+'">'+esc(r.code)+' · '+r.rating+'/5</span><strong>'+esc(agencies[r.code]||r.code)+'</strong></div><div>'+esc(r.reason)+'</div><blockquote>'+quoteText(r.excerpt)+'</blockquote></div>').join('')||'<p class="small">None identified</p>');
+     html+='<div class="fiscal-box">'+(a.funding===0?'':label('Estimated dollar impact')+'<div class="fiscal-amt">'+(a.funding==null?'Unknown':a.funding.toLocaleString('en-US',{style:'currency',currency:'USD'}))+'</div>')+label('Fiscal impact')+'<p style="margin-bottom:0">'+esc(a.fiscal_impact)+'</p></div>';
+    }else{
+     html+=label('Agencies')+'<p>'+esc(a.agencies.join(', '))+'</p><div class="fiscal-box">'+label('Fiscal impact')+'<p style="margin-bottom:0">'+esc(a.fiscal_impact)+'</p></div>';
+    }
+    html+=label('Bill excerpt')+'<blockquote>'+quoteText(a.excerpt)+'</blockquote></div>';
    }
    html+=links
   }
@@ -210,6 +222,9 @@ unpack('__PACKED_INDEX__').then(data=>{
  $('allN').textContent=number(all.length);
  $('briefN').textContent=all.filter(b=>b.briefs.length).length;
  $('pimsN').textContent=all.filter(b=>b.signals.includes('PIMS mentioned')).length;
+ const aiCount=all.filter(b=>b.has_ai).length;
+ $('aiN').textContent=number(aiCount);
+ $('aiView').hidden=!aiCount;
  $('brief').disabled=!all.some(b=>b.briefs.length);
  $('pims').disabled=!all.some(b=>b.signals.includes('PIMS mentioned'));
  key='legi-pa-'+data.session;const [year,s]=data.session.split('_');
@@ -241,6 +256,7 @@ unpack('__PACKED_INDEX__').then(data=>{
  $('saved').onclick=()=>preset('','',$('filter').value==='saved'?'':'saved');
  $('pims').onclick=()=>preset('PDE','PIMS mentioned');
  $('brief').onclick=()=>preset('PDE','PDE briefs');
+ $('aiView').onclick=()=>preset('','','has_ai');
  $('agency').onchange=()=>{
   if(['PDE briefs','PIMS mentioned','PIMS deletion','PIMS change'].includes($('signal').value)&&$('agency').value!=='PDE')$('signal').value='';
   $('sort').value=$('agency').value?'score':'text'; render()};

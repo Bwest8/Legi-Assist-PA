@@ -44,6 +44,7 @@ __STYLES__</style>
     <button id="browse">All legislation <span id="allN"></span></button>
     <button id="brief">PDE briefs <span id="briefN"></span></button>
     <button id="pims">PIMS references <span id="pimsN"></span></button>
+    <button id="aiView" hidden>AI analyzed <span id="aiN"></span></button>
   </div>
   <section class="controls" aria-label="Find legislation">
     <div class="query"><label class="usa-label" for="q">Search legislation</label>
@@ -69,7 +70,7 @@ __STYLES__</style>
   </div>
   <div id="announce" class="usa-sr-only" role="status"></div>
 </main>
-<footer class="wrap spread small"><span id="coverage"></span><a href="https://www.palegis.us/data" target="_blank" rel="noopener">Pennsylvania General Assembly data ↗</a></footer>
+<footer aria-label="Site identifier"><div class="wrap spread"><span id="coverage"></span><a href="https://www.palegis.us/data" target="_blank" rel="noopener">PA General Assembly data<svg class="icon" aria-hidden="true"><use href="#open"/></svg></a></div></footer>
 <dialog id="guide" aria-labelledby="guideTitle">
   <div class="spread"><h2 id="guideTitle">About Legi-Assist PA</h2><form method="dialog"><button class="clear" autofocus>Close</button></form></div>
   <p>This independent, open-source tool helps you review Pennsylvania legislation. Always verify obligations and effective dates against official sources.</p>
