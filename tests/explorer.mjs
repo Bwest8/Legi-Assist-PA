@@ -9,7 +9,7 @@ const nodes={}, local=new Map();
 function node(id) {
   return nodes[id]??={value:id==='sort'?'text':'',textContent:id==='payload'?payload:'',
       innerHTML:'',attrs:{},setAttribute(k,v){this.attrs[k]=String(v)},add(){},
-      focus(){this.focused=true},showModal(){this.open=true},click(){},querySelector(){return null}};
+      getBoundingClientRect(){return {top:0}},focus(){this.focused=true},showModal(){this.open=true},click(){},querySelector(){return null}};
 }
 const document={getElementById:node,querySelectorAll:()=>[],createElement:()=>node('exportLink')};
 const localStorage={getItem:key=>local.get(key),setItem:(key,val)=>local.set(key,val)};
@@ -23,9 +23,10 @@ node('about').onclick();
 assert.equal(node('guide').open,true);
 assert.equal(node('extra').hidden,true);
 node('toggle').onclick();
-assert.equal(node('kind').focused,true);
+assert.equal(node('agency').focused,true);
 assert.equal(node('toggle').attrs['aria-expanded'],'true');
-node('toggle').onclick();
+node('extra').onkeydown({key:'Escape'});
+assert.equal(node('toggle').focused,true);
 assert.equal(node('extra').hidden,true);
 assert.equal(node('toggle').attrs['aria-expanded'],'false');
 assert.ok(!html.includes('__PACKED_')&&!html.includes('__CREDITS__'));
@@ -35,6 +36,7 @@ for(const id of ['q','kind','topic','filter','signal','agency','sort']){
 }
 if(test('all.some(b=>b.briefs.length)')){
   await test('show(active)');
+  assert.equal(node('filterLabel').textContent,'Filters (2)');
   assert.ok(test('rows.every(b=>b.briefs.length)'));
   assert.match(node('body').innerHTML,/View supporting text/);
   node('pims').onclick();
@@ -52,7 +54,14 @@ if(test('all.some(b=>b.briefs.length)')){
 }
 node('agency').value='PDE';node('agency').onchange();
 assert.ok(test('rows.every(b=>b.scores.PDE>0)'));
+assert.equal(node('filterLabel').textContent,'Filters (1)');
+node('toggle').onclick();
+node('done').onclick();
+assert.equal(node('extra').hidden,true);
+assert.equal(node('agency').value,'PDE');
 node('reset').onclick();
+assert.equal(node('filterLabel').textContent,'Filters');
+assert.equal(node('q').focused,true);
 assert.ok(count>0);
 await test('show(active)');
 assert.ok(node('body').innerHTML.includes('Official record'));
@@ -78,6 +87,11 @@ assert.equal(node('export').disabled,false);
 node('filter').value='act';
 node('filter').onchange();
 assert.ok(test('rows.every(b=>b.act)'));
+if(test('rows.length')){
+  await test('show(active)');
+  assert.doesNotMatch(node('list').innerHTML,/class="tag/);
+  assert.match(node('detail').innerHTML,/class="tag act"/);
+}
 node('reset').onclick();
 if(count===5290 && test('all.some(b=>b.BillNumber==="SB1014"&&b.has_text)')){
   assert.equal(test("all.filter(b=>b.reverted).length"),3);

@@ -12,9 +12,9 @@ const link=(url,text)=>url?'<a class="source" target="_blank" rel="noopener nore
 const label=text=>'<div class="label">'+esc(text)+'</div>';
 const badge=b=>{
  const out=[];
+ if(!b.has_text)out.push('<span class="tag">Metadata only</span>');
  if(b.act)out.push('<span class="tag act">'+esc(b.act)+'</span>');
- if(b.ai_review)out.push('<span class="tag warn">Review</span>');
- else if(b.has_ai)out.push('<span class="tag ai">AI</span>');
+ if(b.ai_review)out.push('<span class="tag warn">AI review needed</span>');
  return out.length?'<span class="badges">'+out.join('')+'</span>':''
 };
 const title=b=>b.subject||b.title||code(b);
@@ -38,22 +38,34 @@ function updateSaved(){
  $('savedCount').textContent=number(saved.size);
  $('saved').setAttribute('aria-pressed',$('filter').value==='saved');
 }
-function resetExtras(){
+function topResults(){
+ const results=$('results');
+ results.scrollTop=0;
+ // On phones the page scrolls while the search bar stays in view.
+ if(results.getBoundingClientRect().top<0)results.scrollIntoView({block:'start'})
+}
+function closeFilters(){
  $('extra').hidden=true;
- $('toggle').setAttribute('aria-expanded','false')
+ $('toggle').setAttribute('aria-expanded','false');
+ topResults()
 }
 $('about').onclick=()=>$('guide').showModal();
+$('closeGuide').onclick=()=>$('guide').close();
 $('toggle').onclick=()=>{
- $('extra').hidden=!$('extra').hidden;
- $('toggle').setAttribute('aria-expanded',String(!$('extra').hidden));
- if(!$('extra').hidden)$('kind').focus()
+ if(!$('extra').hidden)return closeFilters();
+ topResults();
+ $('extra').hidden=false;
+ $('toggle').setAttribute('aria-expanded','true');
+ $('agency').focus()
 };
+$('done').onclick=()=>{closeFilters();$('toggle').focus()};
+$('extra').onkeydown=e=>{if(e.key==='Escape')$('done').onclick()};
 
 function render(){
  const agency=$('agency').value,signal=$('signal').value;
  updateSaved();
- const extraN=['filter','topic','kind'].filter(id=>$(id).value).length;
- $('filterLabel').textContent='More filters'+(extraN?' ('+extraN+')':'');
+ const extraN=['agency','signal','filter','topic','kind'].filter(id=>$(id).value).length;
+ $('filterLabel').textContent='Filters'+(extraN?' ('+extraN+')':'');
  $('browse').setAttribute('aria-pressed',!signal&&!agency&&!['saved','has_ai'].includes($('filter').value));
  $('brief').setAttribute('aria-pressed',signal==='PDE briefs');
  $('pims').setAttribute('aria-pressed',signal==='PIMS mentioned');
@@ -67,16 +79,25 @@ function render(){
   (sort==='score'&&(rank(b)-rank(a)||b.briefs.length-a.briefs.length))||(sort==='text'&&Number(b.has_text)-Number(a.has_text))||b.last_updated.localeCompare(a.last_updated));
  $('count').textContent=number(rows.length)+(rows.length===1?' result':' results');
  $('export').disabled=!rows.length;
- $('results').scrollTop=0;
+ if($('extra').hidden)topResults();
  limit=50;
  active=rows[0];
  list();
  show(active)
 }
+function resultItem(b,i){
+ const agency=$('agency').value;
+ const context=agency?agency+' '+rank(b)+'/100':name(b.prime);
+ const pims=b.signals.includes('PIMS mentioned')&&!$('signal').value.startsWith('PIMS');
+ const meta=[context,pims?'PIMS':'',$('sort').value==='score'?'':date(b)].filter(Boolean);
+ const mark=saved.has(b.BillNumber)?icon('bookmark')+'<span class="usa-sr-only">Saved</span>':'';
+ return '<button type="button" class="item" data-index="'+i+'" aria-current="'+(active===b)+'">'+
+  '<span class="clamp">'+esc(heading(b))+'</span>'+
+  '<span class="item-meta"><strong>'+code(b)+mark+'</strong>'+meta.map(t=>'<span>'+esc(t)+'</span>').join('')+'</span></button>'
+}
 function list(){
- $('list').innerHTML=rows.slice(0,limit).map((b,i)=>
- '<button class="item" data-index="'+i+'" aria-current="'+(active===b)+'"><span class="spread"><strong>'+code(b)+(saved.has(b.BillNumber)?icon('bookmark')+'<span class="usa-sr-only">Saved</span>':'')+'</strong><small>'+date(b)+'</small></span><span class="clamp">'+esc(heading(b))+'</span><span class="spread"><small>'+esc($('agency').value?($('agency').value+' '+rank(b)+'/100'):name(b.prime))+(b.signals.includes('PIMS mentioned')?' · PIMS':b.has_text?' · Full text':' · Metadata')+'</small>'+badge(b)+'</span></button>').join('')+
- (limit<rows.length?'<button id="more">Show more results</button>':rows.length?'':'<div class="empty">No measures match your filters.<br><button class="clear" id="clear-empty">Show all legislation</button></div>')
+ $('list').innerHTML=rows.slice(0,limit).map(resultItem).join('')+
+ (limit<rows.length?'<button type="button" id="more">Show more results</button>':rows.length?'':'<div class="empty">No measures match your filters.<br><button type="button" class="clear" id="clear-empty">Show all legislation</button></div>')
 }
 function cite(f){
  const ref=[f.section?'§ '+f.section:'','Extract line '+f.line,f.change].filter(Boolean).join(' · ');
@@ -123,15 +144,15 @@ async function show(b,moveFocus=false){
  if(!b){$('detail').innerHTML='<div class="empty">Search by bill number or clear a filter to see more measures.</div>';return}
  let d;
  try{d=await unpack(packed[b.BillNumber])}catch{
-  if(request===seq){$('detail').innerHTML='<button class="back" id="back">← Results</button><div class="notice">Could not read this measure. '+link(b.url,'Open official record')+'</div>';$('back').onclick=back}
+  if(request===seq){$('detail').innerHTML='<button type="button" class="back" id="back">← Results</button><div class="notice">Could not read this measure. '+link(b.url,'Open official record')+'</div>';$('back').onclick=back}
   return
  }
  if(request!==seq)return;
  const tabs=['Overview','Bill text','History ('+d.actions.length+')','Notes ('+b.notes.length+')'];
  tabs.push('Impact');if(d.analysis)tabs.push('AI analysis');
- $('detail').innerHTML='<button class="plain back" id="back">← Results</button><div class="hero"><div class="spread"><div class="flex"><span class="id">'+code(b)+'</span>'+badge(b)+'</div><button id="save"></button></div>'+
+ $('detail').innerHTML='<button type="button" class="plain back" id="back">← Results</button><div class="hero"><div class="spread"><div class="flex"><span class="id">'+code(b)+'</span>'+badge(b)+'</div><button type="button" id="save"></button></div>'+
  '<h2 id="measureTitle" tabindex="-1">'+esc(heading(b))+'</h2><div class="small">'+'Prime sponsor '+esc(name(b.prime)||'unavailable')+' · PN '+(b.pn??'—')+(date(b)?' · Updated '+date(b):'')+'</div></div>'+
- '<nav class="tabs" aria-label="Measure sections">'+[4,0,1,2,3,5].filter(i=>tabs[i]).map(i=>'<button aria-controls="body" data-tab="'+i+'">'+tabs[i]+'</button>').join('')+'</nav><div id="body"></div>';
+ '<nav class="tabs" aria-label="Measure sections">'+[4,0,1,2,3,5].filter(i=>tabs[i]).map(i=>'<button type="button" aria-controls="body" data-tab="'+i+'">'+tabs[i]+'</button>').join('')+'</nav><div id="body"></div>';
  $('detail').scrollTop=0;
  const savedLabel=()=>{updateSaved();$('save').innerHTML=icon('bookmark')+(saved.has(b.BillNumber)?'Saved':'Save');$('save').setAttribute('aria-pressed',saved.has(b.BillNumber))};
  savedLabel();
@@ -200,7 +221,7 @@ function back(){
  target.focus()
 }
 $('list').onclick=e=>{
- if(e.target.id==='clear-empty'){$('reset').onclick();$('q').focus();return}
+ if(e.target.id==='clear-empty'){$('reset').onclick();return}
  if(e.target.id==='more'){const first=limit;limit+=50;list();$('list').querySelector('[data-index="'+first+'"]')?.focus();return}
  const el=e.target.closest('[data-index]');if(!el)return;
  active=rows[+el.dataset.index];$('list').querySelector('[aria-current=true]')?.setAttribute('aria-current',false);el.setAttribute('aria-current',true);
@@ -229,8 +250,8 @@ unpack('__PACKED_INDEX__').then(data=>{
  $('pims').disabled=!all.some(b=>b.signals.includes('PIMS mentioned'));
  key='legi-pa-'+data.session;const [year,s]=data.session.split('_');
  try{saved=new Set(JSON.parse(localStorage.getItem(key)||'[]').filter(id=>Object.hasOwn(packed,id)))}catch{}
- $('session').textContent=year+'–'+(+year+1)+'  /  '+(+s?'Special session '+s:'Regular session');
- $('total').textContent=data.exported?'Updated '+data.exported.replace(/(\d{4}) .*/, '$1'):'';
+ $('session').textContent=year+'–'+(+year+1)+' · '+(+s?'Special session '+s:'Regular session');
+ $('total').textContent=data.exported?'Updated '+data.exported.replace(/(\d{4}) .*/, '$1').replace(/^([A-Za-z]{3})[a-z]+ /,'$1 '):'';
  $('coverage').textContent=number(all.filter(b=>b.coverage==='Native text').length)+' full texts screened out of '+number(all.length)+' measures. Verify findings against official records.';
  $('scope').textContent=number(all.length)+' measures · '+all.filter(b=>b.act).length+' acts · '+number(all.filter(fiscal).length)+' with fiscal notes · '+all.filter(b=>b.coverage==='Native text').length+' full texts screened · '+(data.exported||'');
  all.forEach(b=>b.search=[b.BillNumber,b.title,b.subject,b.prime,b.act,...b.committees,reviewTitle(b),...b.briefs,...b.areas,...b.signals,...Object.keys(b.scores)].join(' ').toLowerCase());
@@ -251,8 +272,9 @@ unpack('__PACKED_INDEX__').then(data=>{
    $('list').querySelector('[data-index="0"]')?.click()
   }
  };
- const preset=(agency,signal,filter='')=>{resetExtras();document.body?.classList.remove('viewing');for(const id of ['q','kind','filter','topic'])$(id).value='';$('filter').value=filter;$('agency').value=agency;$('signal').value=signal;$('sort').value=agency?'score':'text';render()};
- $('reset').onclick=$('browse').onclick=()=>preset('','');
+ const preset=(agency,signal,filter='')=>{closeFilters();document.body?.classList.remove('viewing');for(const id of ['q','kind','filter','topic'])$(id).value='';$('filter').value=filter;$('agency').value=agency;$('signal').value=signal;$('sort').value=agency?'score':'text';render()};
+ $('browse').onclick=()=>preset('','');
+ $('reset').onclick=()=>{$('browse').onclick();$('q').focus()};
  $('saved').onclick=()=>preset('','',$('filter').value==='saved'?'':'saved');
  $('pims').onclick=()=>preset('PDE','PIMS mentioned');
  $('brief').onclick=()=>preset('PDE','PDE briefs');
@@ -264,5 +286,5 @@ unpack('__PACKED_INDEX__').then(data=>{
   if($('signal').value==='PDE briefs')$('agency').value='PDE';
   render()
  };
- if(all.some(b=>b.briefs.length))$('brief').onclick();else $('reset').onclick()
+ if(all.some(b=>b.briefs.length))$('brief').onclick();else $('browse').onclick()
 }).catch(e=>{$('total').textContent='Could not open this snapshot. Open the generated HTML in a current browser.'});

@@ -94,7 +94,7 @@ python run_pipeline.py --bill SB1014 --notes --ai --workers 1
 ```
 
 Open the generated HTML, choose All legislation and find SB 1014. Select **AI analysis**.
-Under More filters, Topic includes separate AI topic and AI reporting options. Record
+Under Filters, Topic includes separate AI topic and AI reporting options. Record
 filter can restrict the list to analyzed bills or uncertain topic/reporting classifications. CSV exports
 include both decisions, confidence values, review flags and agency ratings.
 The detailed analysis is also available in legislation.json.
