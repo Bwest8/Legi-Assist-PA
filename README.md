@@ -1,6 +1,6 @@
 # Legi-Assist PA
 
-Explore Pennsylvania bills and resolutions, check their current prints, inspect changes and follow fiscal notes back to the official documents. Independent MIT-licensed adaptation of [Maryland Legi-Assist](https://github.com/Maryland-State-Innovation-Team/Legi-Assist/tree/37321b9d81fa8c42c73691f3ca70813cfb266af1). No affiliation with either state government.
+Explore Pennsylvania bills and resolutions, check their current prints, inspect changes and follow fiscal notes back to the official documents. Legi-Assist PA is an independent open-source project with no government affiliation.
 
 ## Local workspace
 
@@ -146,6 +146,8 @@ node tests/explorer.mjs data/2025_0/index.html
 
 The second command requires Node 22+ and tests explorer logic against a generated file. CI runs Python tests on pushes and pull requests. Once enabled on the default branch, scheduled and default manual runs build HTML and review CSV artifacts with the 2025_0 brief set when available, without model credentials. Set the session in .github/workflows/pa.yml at rollover. The workflow has read-only repository access and makes no commits or deployments.
 
-## Provenance
+## Credits and licensing
 
-The upstream MIT notice is preserved in LICENSE. This adaptation retains the model helper, parts of the PDF conversion and the threaded pipeline structure. It replaces Maryland-specific downloads, amendment merging, agency lists, dashboards and reporting. It does not include the Maryland evaluation suite, Maryland agency scores or annual report. Extracted Pennsylvania material is separate from the software license. Read the [General Assembly legal notices](https://www.palegis.us/legal). The explorer is an unofficial research aid.
+The Maryland State Innovation Team’s [Legi-Assist](https://github.com/Maryland-State-Innovation-Team/Legi-Assist/tree/37321b9d81fa8c42c73691f3ca70813cfb266af1) inspired this project. We reused parts of its open-source code for model integration, PDF conversion and parallel processing under the [MIT license](LICENSE).
+
+Pennsylvania legislative materials are separate from the software license. See the [General Assembly’s legal notices](https://www.palegis.us/legal).
