@@ -104,6 +104,26 @@ The detailed analysis is also available in legislation.json.
 - **Cost control and offline reuse**: Use `--estimate` to preview uncached call counts, estimated tokens and USD cost before making live requests (works offline with cached documents). Use `--decisions-only` to run or estimate only the lower-cost Decisions API triage step, `--short-quotes` to request stricter 4–8 word verbatim excerpts on retries, and `--cached-ai` to rebuild the viewer from validated cached Gemini entries offline without an API key.
 - The `--ai` flag sends selected public documents to Google and may incur charges. Start small. Each uncached bill can trigger two requests, with bounded backoff on transient HTTP 429/5xx responses. Cache entries depend on the model, thinking level and request content. A failed decision can be retried without repeating a successful summary. Avoid --refresh unless you intend to repeat calls. Oversized inputs and unavailable models may fail. Check errors.json and rerun the same command after resolving errors. Only validated pairs appear in the viewer. Generated statements require human verification.
 
+### PDE analysis with Gemini 4 Neon
+
+Use `--neon` to analyze PDE candidates with [Gemini 4 Neon](https://aistudio.google.com/docs/models/gemini-4-neon) through the Interactions API. It uses low thinking, a 65,536-token output limit and Google Search. The prompt restricts statutory analysis to the supplied print and fiscal analysis to matching notes. If the response reports search activity, tool use or citations, the pipeline discards it and records the omission in `errors.json`. Review errors before retrying to avoid duplicate charges.
+
+The commands below use a separate output directory. The first downloads public documents and notes. The second estimates costs without sending evidence to Google. A minimum score of 1 includes even committee and memo matches. Omit `--min-score 1` for the usual title-level threshold of 35.
+
+```bash
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --notes --out data/neon
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --neon --estimate --out data/neon
+```
+
+Use the same `--archive` on both runs to pin the session when a local ZIP is available. After reviewing the estimate, replace `--estimate` with `--ai --notes` for a paid run or `--cached-ai` to reuse validated responses. Neon has its own summary cache and shares the independent Decision cache within the same output directory. The estimate assumes 1,000 to 3,000 output tokens including thinking per print. Actual usage can exceed this range. Check Google billing for search charges. The session folder also includes **pde_neon.csv** with the selected measures, analysis status, excerpts, matching fiscal note links and separate Decision classifications.
+
+To inspect only newly added or updated prints without making model calls, run `--delta`. To rebuild the viewer offline using the best validated cached summary per bill (`gemini-4-neon` → `antigravity-agent` → `gemini-3.8-flash`) with zero model calls, run `--best-cached`:
+
+```bash
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --delta
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --notes --best-cached
+```
+
 ### GitHub Actions
 
 On your fork, enable Actions if needed. In Settings → Secrets and variables → Actions,

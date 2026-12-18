@@ -17,6 +17,7 @@ DEFAULTS = {'AI_MODEL': 'gemini-3.8-flash', 'DECISION_MODEL': 'gemini-decision-1
 THINKING_LEVELS = ('low', 'medium', 'high')
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 DECISION_MAX_CHARS = 900_000
+INTERACTIONS_REVISION = '2026-05-20'
 CHARS_PER_TOKEN = 4
 PROMO_CUTOFF = date(2026, 12, 31)
 # USD per 1M tokens: (input, output). Standard Flash pricing starts 2027-01-01.
@@ -164,6 +165,8 @@ class Gemini:
             raise ValueError('Offline mode cannot contact Gemini')
         encoded = json.dumps(body).encode()
         headers = {'Content-Type': 'application/json', 'x-goog-api-key': self._key}
+        if endpoint == 'interactions':
+            headers['Api-Revision'] = INTERACTIONS_REVISION
         for attempt in range(max_retries + 1):
             conn = http.client.HTTPSConnection('generativelanguage.googleapis.com', timeout=180)
             try:
@@ -350,7 +353,11 @@ def validate_analysis(raw, source):
         if label:
             raise ModelStatusError(f'Gemini flash stopped ({label})')
         raise ValueError('Invalid finishReason')
-    data = json.loads(''.join(p['text'] for p in candidate['content']['parts'] if not p.get('thought')))
+    parts = candidate['content']['parts']
+    return validate_fields(json.loads(''.join(p['text'] for p in parts if not p.get('thought'))), source)
+
+
+def validate_fields(data, source):
     require(data.keys() == FIELDS.keys())
     for field, schema in FIELDS.items():
         if schema == TEXT:

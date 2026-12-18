@@ -13,6 +13,7 @@ from pipeline.state import PipelineState, atomic, digest, encode
 from pipeline.reviews import REVIEWS
 from pipeline.impact import AGENCIES, inspect_bill, export_review, score_agencies
 from pipeline.gemini import Gemini, THINKING_LEVELS
+from pipeline.neon import BestCached, Neon, export_pde_analysis
 from pipeline.qa import PROMPT, setup_client, run_qa, evidence, topics
 
 ROOT = Path(__file__).resolve().parent
@@ -110,12 +111,13 @@ def export_frontend_data(directory, session, stamp, bills):
         row['areas'] = sorted({area for f in impact['findings'] for area in f['domains']})
         if analysis := b.get('analysis'):
             row['has_ai'] = True
+            if agencies := [a['code']+' '+str(a['rating'])+'/5' for a in analysis.get('relevance', [])]:
+                row['ai_agencies'] = agencies
             if decisions := analysis.get('decisions'):
                 row['ai'] = decisions
                 row['ai_review'] = any(d['review'] for d in decisions.values())
                 row['ai_topic_review'] = bool(decisions.get('topic', {}).get('review'))
                 row['ai_reporting_review'] = bool(decisions.get('reporting', {}).get('review'))
-                row['ai_agencies'] = [a['code']+' '+str(a['rating'])+'/5' for a in analysis.get('relevance', [])]
         rows.append(row)
         details[b['BillNumber']] = pack({k:b[k] for k in ('actions','sponsors','document','analysis','impact') if k in b})
     export_review(directory,session,bills)
@@ -151,28 +153,41 @@ def main():
     parser.add_argument('--model-family',choices=['gemini','gpt','anthropic','anthropic_bedrock','ollama'])
     parser.add_argument('--model')
     parser.add_argument('--ai', action='store_true', help='Run Gemini analysis and classification on selected bills')
+    parser.add_argument('--neon', action='store_true', help='PDE only: Gemini 4 Neon with Google Search and low thinking')
     parser.add_argument('--cached-ai', action='store_true', help='Attach validated cached Gemini analysis offline without calling the API')
+    parser.add_argument('--best-cached', action='store_true', help='Attach best validated cached analysis offline (neon -> agent -> flash) without calling any API')
+    parser.add_argument('--delta', action='store_true', help='Report selected bills with new/updated prints, notes, or uncached analysis without calling any API')
     parser.add_argument('--estimate', action='store_true', help='Estimate uncached Gemini tokens and USD cost for selected bills without calling the API')
     parser.add_argument('--thinking-level', choices=list(THINKING_LEVELS), help='Override Gemini Flash thinking level (low, medium, high)')
     parser.add_argument('--short-quotes', action='store_true', help='Request shorter verbatim excerpts from Gemini Flash')
     parser.add_argument('--decisions-only', action='store_true', help='Run or estimate only the Gemini Decisions API without Flash')
     args = parser.parse_args()
-    gemini_mode = args.ai or args.cached_ai or args.estimate
+    gemini_mode = args.ai or args.cached_ai or args.best_cached or args.estimate
+    if args.neon and (not gemini_mode or args.best_cached or args.decisions_only or args.thinking_level not in (None,'low')
+                       or not (args.agency=='PDE' or args.briefs or args.bill)):
+        parser.error('--neon requires --agency PDE, --briefs or --bill and --ai, --estimate or --cached-ai with low thinking')
     if gemini_mode and (args.model or args.model_family):
         parser.error('Gemini flags use AI_MODEL and DECISION_MODEL instead of --model-family/--model')
-    if args.ai and args.cached_ai:
-        parser.error('Choose either --ai or --cached-ai')
+    if sum(bool(x) for x in (args.ai, args.cached_ai, args.best_cached)) > 1:
+        parser.error('Choose only one of --ai, --cached-ai, or --best-cached')
+    if args.delta and (args.ai or args.model or args.model_family):
+        parser.error('--delta cannot be combined with live model flags')
     if (args.thinking_level or args.short_quotes or args.decisions_only) and not gemini_mode:
-        parser.error('--thinking-level, --short-quotes, and --decisions-only require --ai, --cached-ai, or --estimate')
+        parser.error('--thinking-level, --short-quotes, and --decisions-only require --ai, --cached-ai, --best-cached, or --estimate')
     if bool(args.model_family) != bool(args.model):
         parser.error('Provide both --model-family and --model')
     if args.limit is not None and args.limit < 1:
         parser.error('Limit must be positive')
-    if (args.ai or args.estimate or args.notes or args.model or args.refresh) and not (args.all or args.limit or args.bill or args.agency or args.briefs):
+    if (args.ai or args.estimate or args.delta or args.notes or args.model or args.refresh) and not (args.all or args.limit or args.bill or args.agency or args.briefs):
         parser.error('Choose --bill, --briefs, --agency, --limit or --all for document processing')
     try:
-        client = Gemini(ROOT/'.env.local', offline=(not args.ai or args.estimate),
-                        thinking_level=args.thinking_level) if gemini_mode else None
+        client = None
+        if args.best_cached:
+            client = BestCached(ROOT/'.env.local')
+        elif gemini_mode:
+            offline = not args.ai or args.estimate
+            client = (Neon(ROOT/'.env.local', offline=offline) if args.neon else
+                      Gemini(ROOT/'.env.local', offline=offline, thinking_level=args.thinking_level))
     except ValueError as exc:
         parser.error(str(exc))
     stamp, bills = download_session_data(args.session,args.archive.read_bytes() if args.archive else None)
@@ -189,8 +204,54 @@ def main():
         selected = set(sorted(bills,key=lambda k:bills[k]['last_updated'],reverse=True)[:args.limit])
     if selected - bills.keys():
         parser.error(f'Unknown bills {selected - bills.keys()}')
+    if args.neon and any('PDE' not in score_agencies(bills[k], []) for k in selected):
+        parser.error('Neon is restricted to PDE candidates')
     directory = args.out/args.session
     state = PipelineState(directory)
+    if args.delta:
+        checker = BestCached(ROOT/'.env.local')
+        doc_delta, note_delta, ai_delta, dec_delta, ineligible = [], [], [], [], []
+        for code in sorted(selected, key=lambda k: (k[:2], int(k[2:]))):
+            b = bills[code]
+            key = digest([1, b['pdf'], b['last_updated']])
+            doc = state.read(code, 'bill', key)
+            if not doc:
+                doc_delta.append(code)
+                continue
+            doc['notes'] = []
+            missing_note = False
+            for note in b['notes']:
+                nkey = digest([key, note])
+                text = state.read(code, 'note-' + digest(note['url'])[:16], nkey)
+                if text:
+                    doc['notes'].append(dict(note, text=text))
+                else:
+                    missing_note = True
+            if missing_note:
+                note_delta.append(code)
+            try:
+                src = evidence(b, doc)
+            except ValueError:
+                ineligible.append(code)
+                continue
+            cached = checker.read_cached(src, state, short_quotes=args.short_quotes)
+            if not cached or not cached.get('summary'):
+                ai_delta.append(code)
+            if not cached or not cached.get('decisions'):
+                dec_delta.append(code)
+        print(f"Delta for {len(selected)} selected bills in {directory}:")
+        print(f"  New/updated prints needing fetch: {len(doc_delta)}" + (f" ({' '.join(doc_delta)})" if doc_delta else ''))
+        print(f"  Cached prints with uncached notes: {len(note_delta)}" + (f" ({' '.join(note_delta)})" if note_delta else ''))
+        print(f"  Cached prints missing best-cached AI summary: {len(ai_delta)}" + (f" ({' '.join(ai_delta)})" if ai_delta else ''))
+        print(f"  Cached prints missing Decision classification: {len(dec_delta)}" + (f" ({' '.join(dec_delta)})" if dec_delta else ''))
+        if ineligible:
+            print(f"  Ineligible cached prints: {len(ineligible)}")
+        changed = sorted(set(doc_delta) | set(note_delta) | set(ai_delta), key=lambda k: (k[:2], int(k[2:])))
+        if changed:
+            print(f"  Delta bills ({len(changed)}): --bill {' '.join(changed)}")
+        else:
+            print('  Cache is up to date for all selected prints and AI summaries.')
+        return
     if args.estimate:
         sources, uncached_docs, ineligible = [], 0, 0
         for code in sorted(selected):
@@ -214,6 +275,11 @@ def main():
                               short_quotes=args.short_quotes, decisions_only=args.decisions_only)
         print(f"Estimate for {len(selected)} selected bills ({est['bills']} eligible cached, "
               f"{uncached_docs} uncached docs, {ineligible} ineligible):")
+        if args.neon:
+            print(f"  Neon (low, Google Search): {est['neon_calls']} calls, {est['neon_input']:,} input tokens. "
+                  f"Decision: {est['decision_calls']} calls. Estimated USD ${est['low_usd']:.4f}–${est['high_usd']:.4f} "
+                  "at 1k–3k output tokens per bill, excluding tool costs. Output limit 65,536 per bill.")
+            return
         print(f"  Models: flash={client.model} (thinking={est['thinking_level']}), decision={client.decision}")
         print(f"  Uncached calls: flash={est['flash_calls']}, decision={est['decision_calls']}")
         print(f"  Estimated tokens: flash_in={est['flash_input_tokens']:,}, "
@@ -226,6 +292,7 @@ def main():
     if args.model:
         client = setup_client(args.model_family)
     failures = {}
+    done = 0
     print(f'{len(bills)} records, {len(selected)} selected for text processing')
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         futures = {executor.submit(process_bill,b,state,selected,args,client):k for k,b in bills.items()}
@@ -236,9 +303,19 @@ def main():
             except Exception as exc:
                 failures[code] = str(exc)
                 print(f'{code} error: {exc}')
+            if args.neon and args.ai and code in selected:
+                done += 1
+                if done % 25 == 0 or done == len(selected):
+                    usage = client.usage_cost()
+                    atomic(directory/'neon-usage.json',encode(usage))
+                    print(f"{done}/{len(selected)} processed, {len(failures)} errors, "
+                          f"est. ${usage['estimated_usd']:.4f} excluding search", flush=True)
     if isinstance(client, Gemini) and not client.offline:
         summary = client.usage_cost()
-        if summary['flash_calls'] or summary['decision_calls']:
+        if args.neon:
+            print(f"Neon calls: {summary['neon_calls']}, grounded excluded: {summary['neon_grounded']}, "
+                  f"Decision calls: {summary['decision_calls']}, est. ${summary['estimated_usd']:.4f} excluding search")
+        elif summary['flash_calls'] or summary['decision_calls']:
             print(f"Gemini usage: flash={summary['flash_calls']} calls "
                   f"({summary['flash_input']:,} in / {summary['flash_output']:,} out, "
                   f"{summary['flash_thoughts']:,} thinking), "
@@ -246,6 +323,13 @@ def main():
                   f"est. ${summary['estimated_usd']:.4f}")
     atomic(directory/'errors.json',encode(failures))
     export_frontend_data(directory,args.session,stamp,bills)
+    if args.neon or (args.best_cached and (args.agency=='PDE' or args.briefs)):
+        export_pde_analysis(directory, args.session, bills, selected, failures)
+    if args.best_cached and selected:
+        missing_ai = sorted([k for k in selected if not (bills[k].get('analysis') or {}).get('summary')],
+                            key=lambda k: (k[:2], int(k[2:])))
+        if missing_ai:
+            print(f"Note: {len(missing_ai)} selected bill(s) need AI analysis: --bill {' '.join(missing_ai)}")
     print(directory/'index.html')
     if failures:
         raise SystemExit(f'{len(failures)} records require review. See errors.json')

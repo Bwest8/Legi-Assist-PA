@@ -187,6 +187,7 @@ legi-assist
 # Ignore evaluation results (keep private)
 evaluation/results/
 /data/
+.wrangler/
 .env
 .env.*
 !.env.example
