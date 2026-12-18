@@ -15,6 +15,7 @@ from .state import digest
 
 DEFAULTS = {'AI_MODEL': 'gemini-3.8-flash', 'DECISION_MODEL': 'gemini-decision-1'}
 THINKING_LEVELS = ('low', 'medium', 'high')
+_UNSET = object()
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 DECISION_MAX_CHARS = 900_000
 INTERACTIONS_REVISION = '2026-05-20'
@@ -191,10 +192,11 @@ class Gemini:
             finally:
                 conn.close()
 
-    def _requests(self, source, *, short_quotes=False):
+    def _requests(self, source, *, short_quotes=False, thinking_level=_UNSET):
+        level = self.thinking_level if thinking_level is _UNSET else thinking_level
         gen_config = dict(responseMimeType='application/json', responseJsonSchema=obj(FIELDS))
-        if self.thinking_level:
-            gen_config['thinkingConfig'] = dict(thinkingLevel=self.thinking_level)
+        if level:
+            gen_config['thinkingConfig'] = dict(thinkingLevel=level)
         payload = dict(systemInstruction={'parts': [{'text': INSTRUCTIONS}]},
                        contents=[{'role': 'user', 'parts': [{'text': json.dumps(source, ensure_ascii=False)}]}],
                        generationConfig=gen_config)

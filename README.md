@@ -117,11 +117,12 @@ python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --neon --esti
 
 Use the same `--archive` on both runs to pin the session when a local ZIP is available. After reviewing the estimate, replace `--estimate` with `--ai --notes` for a paid run or `--cached-ai` to reuse validated responses. Neon has its own summary cache and shares the independent Decision cache within the same output directory. The estimate assumes 1,000 to 3,000 output tokens including thinking per print. Actual usage can exceed this range. Check Google billing for search charges. The session folder also includes **pde_neon.csv** with the selected measures, analysis status, excerpts, matching fiscal note links and separate Decision classifications.
 
-To inspect only newly added or updated prints without making model calls, run `--delta`. To rebuild the viewer offline using the best validated cached summary per bill (`gemini-4-neon` → `antigravity-agent` → `gemini-3.8-flash`) with zero model calls, run `--best-cached`:
+To inspect only newly added or updated prints without making model calls, run `--delta`. Fetch any changed prints and notes first (without `--best-cached` or `--cached-ai`), then rebuild the viewer strictly offline using the best validated cached summary per bill (`gemini-4-neon` → `antigravity-agent` → `gemini-3.8-flash`) with zero model or document downloads:
 
 ```bash
 python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --delta
-python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --notes --best-cached
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --notes
+python run_pipeline.py --session 2025_0 --agency PDE --min-score 1 --best-cached
 ```
 
 ### GitHub Actions

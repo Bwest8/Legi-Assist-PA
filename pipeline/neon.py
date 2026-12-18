@@ -56,8 +56,8 @@ def neon_key(body):
     return digest([1, 'interactions', INTERACTIONS_REVISION, body])
 
 
-def agent_key(source):
-    return digest([1, 'agent', source])
+def agent_key(source, model=AGENT_MODEL, prompt=INSTRUCTIONS + PDE_PROMPT):
+    return digest([2, 'agent', model, prompt, FIELDS, source])
 
 
 class Neon(Gemini):
@@ -122,7 +122,7 @@ class Neon(Gemini):
             except (LookupError, AttributeError, TypeError, json.JSONDecodeError):
                 raise ValueError('Invalid Neon response') from None
             state.write(code, 'neon', neon_key(body), summary)
-        routing = super().analyze(source, state, decisions_only=True)
+        routing = super().analyze(source, state, refresh, decisions_only=True)
         return dict(summary, **routing, model=MODEL)
 
 
@@ -134,21 +134,13 @@ class BestCached(Neon):
 
     def _cached_flash(self, source, state, short_quotes=False):
         code = source['bill']
-        seen = set()
-        original = self.thinking_level
-        try:
-            for level in (None, 'low', 'medium', 'high'):
-                if level in seen:
-                    continue
-                seen.add(level)
-                self.thinking_level = level
-                endpoint, payload, alternate, _ = self._requests(source, short_quotes=short_quotes)
-                for variant in (payload, alternate):
-                    result = state.read(code, 'flash', digest([1, endpoint, variant]))
-                    if result is not None:
-                        return result
-        finally:
-            self.thinking_level = original
+        for level in (None, 'low', 'medium', 'high'):
+            endpoint, payload, alternate, _ = self._requests(
+                source, short_quotes=short_quotes, thinking_level=level)
+            for variant in (payload, alternate):
+                result = state.read(code, 'flash', digest([1, endpoint, variant]))
+                if result is not None:
+                    return result
         return None
 
     def read_cached(self, source, state, *, short_quotes=False, **kwargs):
@@ -189,7 +181,12 @@ def export_pde_analysis(directory, session, bills, selected, failures):
         topic, reporting = decisions.get('topic', {}), decisions.get('reporting', {})
         notes = [n['url'] for n in b.get('document', {}).get('notes', [])
                  if n['pn'] == b['pn'] and 'Fiscal' in n['label']]
-        status = 'Validated excerpts' if a else failures.get(code, 'No validated analysis')
+        if a.get('summary') and a.get('excerpt'):
+            status = 'Validated excerpts'
+        elif a.get('decisions'):
+            status = 'Decisions only (no excerpts)'
+        else:
+            status = failures.get(code, 'No validated analysis')
         writer.writerow(map(safe, [
             session, code, b['pn'], b['act'], b['title'], b['url'], b['pdf'],
             b['impact']['scores'].get('PDE', {}).get('score'), 'PIMS mentioned' in b['impact']['tags'],

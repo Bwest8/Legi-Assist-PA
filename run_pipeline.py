@@ -38,7 +38,8 @@ def process_bill(bill, state, selected, args, client):
     key = digest([1,bill['pdf'],bill['last_updated']])
     doc = state.read(code,'bill',key)
     chosen = code in selected
-    if chosen and (args.refresh or not doc):
+    offline_cached = isinstance(client, Gemini) and client.offline
+    if chosen and not offline_cached and (args.refresh or not doc):
         doc = document(bill)
         state.write(code,'bill',key,doc)
     if not doc:
@@ -50,7 +51,7 @@ def process_bill(bill, state, selected, args, client):
         nkey = digest([key,note])
         stage = 'note-'+digest(note['url'])[:16]
         text = state.read(code,stage,nkey)
-        if chosen and args.notes and (args.refresh or not text):
+        if chosen and not offline_cached and args.notes and (args.refresh or not text):
             try:
                 text = pdf_text(fetch_note(note['url']),note=True)
                 state.write(code,stage,nkey,text)
@@ -58,8 +59,10 @@ def process_bill(bill, state, selected, args, client):
                 failures.append(f"{note['label']} {exc}")
         if text:
             doc['notes'].append(dict(note,text=text))
-    if isinstance(client, Gemini) and client.offline:
-        if (not selected or chosen) and not failures:
+    if failures:
+        raise ValueError(' / '.join(failures))
+    if offline_cached:
+        if not selected or chosen:
             try:
                 source = evidence(bill, doc)
             except ValueError:
@@ -72,7 +75,7 @@ def process_bill(bill, state, selected, args, client):
             if analysis is not None:
                 bill['analysis'] = analysis
         return
-    if chosen and client is not None and not failures:
+    if chosen and client is not None:
         source = evidence(bill,doc)
         if isinstance(client, Gemini):
             bill['analysis'] = client.analyze(
@@ -87,8 +90,74 @@ def process_bill(bill, state, selected, args, client):
             result = run_qa(client,args.model_family,args.model,source)
             state.write(code,'qa',qkey,result)
         bill['analysis'] = result
-    if failures:
-        raise ValueError(' / '.join(failures))
+
+
+def collect_delta(bills, selected, state, checker, *, short_quotes=False):
+    doc_delta, note_delta, ai_delta, dec_delta, ineligible = [], [], [], [], []
+    for code in sorted(selected, key=lambda k: (k[:2], int(k[2:]))):
+        b = bills[code]
+        key = digest([1, b['pdf'], b['last_updated']])
+        doc = state.read(code, 'bill', key)
+        if not doc:
+            doc_delta.append(code)
+            continue
+        doc['notes'] = []
+        missing_note = False
+        for note in b['notes']:
+            nkey = digest([key, note])
+            text = state.read(code, 'note-' + digest(note['url'])[:16], nkey)
+            if text:
+                doc['notes'].append(dict(note, text=text))
+            else:
+                missing_note = True
+        if missing_note:
+            note_delta.append(code)
+        try:
+            src = evidence(b, doc)
+        except ValueError:
+            ineligible.append(code)
+            continue
+        cached = checker.read_cached(src, state, short_quotes=short_quotes)
+        if not cached or not cached.get('summary'):
+            ai_delta.append(code)
+        if not cached or not cached.get('decisions'):
+            dec_delta.append(code)
+    changed = sorted(set(doc_delta) | set(note_delta) | set(ai_delta) | set(dec_delta),
+                     key=lambda k: (k[:2], int(k[2:])))
+    return dict(doc_delta=doc_delta, note_delta=note_delta, ai_delta=ai_delta,
+                dec_delta=dec_delta, ineligible=ineligible, changed=changed)
+
+
+def collect_estimate_inputs(bills, selected, state):
+    sources, uncached_docs, uncached_notes, uncached_matching_fiscal, ineligible = [], 0, 0, 0, 0
+    for code in sorted(selected):
+        b = bills[code]
+        key = digest([1, b['pdf'], b['last_updated']])
+        doc = state.read(code, 'bill', key)
+        if not doc:
+            uncached_docs += 1
+            continue
+        doc['notes'] = []
+        missing_note = missing_matching_fiscal = False
+        for note in b['notes']:
+            nkey = digest([key, note])
+            text = state.read(code, 'note-' + digest(note['url'])[:16], nkey)
+            if text:
+                doc['notes'].append(dict(note, text=text))
+            else:
+                missing_note = True
+                if note['pn'] == b['pn'] and 'Fiscal' in note['label']:
+                    missing_matching_fiscal = True
+        if missing_note:
+            uncached_notes += 1
+        if missing_matching_fiscal:
+            uncached_matching_fiscal += 1
+        try:
+            sources.append(evidence(b, doc))
+        except ValueError:
+            ineligible += 1
+    return dict(sources=sources, uncached_docs=uncached_docs, uncached_notes=uncached_notes,
+                uncached_matching_fiscal=uncached_matching_fiscal, ineligible=ineligible)
 
 
 def pack(data):
@@ -170,6 +239,8 @@ def main():
         parser.error('Gemini flags use AI_MODEL and DECISION_MODEL instead of --model-family/--model')
     if sum(bool(x) for x in (args.ai, args.cached_ai, args.best_cached)) > 1:
         parser.error('Choose only one of --ai, --cached-ai, or --best-cached')
+    if (args.cached_ai or args.best_cached) and (args.refresh or args.notes):
+        parser.error('--cached-ai and --best-cached are offline-only; fetch documents/notes first without them')
     if args.delta and (args.ai or args.model or args.model_family):
         parser.error('--delta cannot be combined with live model flags')
     if (args.thinking_level or args.short_quotes or args.decisions_only) and not gemini_mode:
@@ -209,85 +280,53 @@ def main():
     directory = args.out/args.session
     state = PipelineState(directory)
     if args.delta:
-        checker = BestCached(ROOT/'.env.local')
-        doc_delta, note_delta, ai_delta, dec_delta, ineligible = [], [], [], [], []
-        for code in sorted(selected, key=lambda k: (k[:2], int(k[2:]))):
-            b = bills[code]
-            key = digest([1, b['pdf'], b['last_updated']])
-            doc = state.read(code, 'bill', key)
-            if not doc:
-                doc_delta.append(code)
-                continue
-            doc['notes'] = []
-            missing_note = False
-            for note in b['notes']:
-                nkey = digest([key, note])
-                text = state.read(code, 'note-' + digest(note['url'])[:16], nkey)
-                if text:
-                    doc['notes'].append(dict(note, text=text))
-                else:
-                    missing_note = True
-            if missing_note:
-                note_delta.append(code)
-            try:
-                src = evidence(b, doc)
-            except ValueError:
-                ineligible.append(code)
-                continue
-            cached = checker.read_cached(src, state, short_quotes=args.short_quotes)
-            if not cached or not cached.get('summary'):
-                ai_delta.append(code)
-            if not cached or not cached.get('decisions'):
-                dec_delta.append(code)
+        info = collect_delta(bills, selected, state, BestCached(ROOT/'.env.local'),
+                             short_quotes=args.short_quotes)
         print(f"Delta for {len(selected)} selected bills in {directory}:")
-        print(f"  New/updated prints needing fetch: {len(doc_delta)}" + (f" ({' '.join(doc_delta)})" if doc_delta else ''))
-        print(f"  Cached prints with uncached notes: {len(note_delta)}" + (f" ({' '.join(note_delta)})" if note_delta else ''))
-        print(f"  Cached prints missing best-cached AI summary: {len(ai_delta)}" + (f" ({' '.join(ai_delta)})" if ai_delta else ''))
-        print(f"  Cached prints missing Decision classification: {len(dec_delta)}" + (f" ({' '.join(dec_delta)})" if dec_delta else ''))
-        if ineligible:
-            print(f"  Ineligible cached prints: {len(ineligible)}")
-        changed = sorted(set(doc_delta) | set(note_delta) | set(ai_delta), key=lambda k: (k[:2], int(k[2:])))
-        if changed:
-            print(f"  Delta bills ({len(changed)}): --bill {' '.join(changed)}")
+        print(f"  New/updated prints needing fetch: {len(info['doc_delta'])}"
+              + (f" ({' '.join(info['doc_delta'])})" if info['doc_delta'] else ''))
+        print(f"  Cached prints with uncached notes: {len(info['note_delta'])}"
+              + (f" ({' '.join(info['note_delta'])})" if info['note_delta'] else ''))
+        print(f"  Cached prints missing best-cached AI summary: {len(info['ai_delta'])}"
+              + (f" ({' '.join(info['ai_delta'])})" if info['ai_delta'] else ''))
+        print(f"  Cached prints missing Decision classification: {len(info['dec_delta'])}"
+              + (f" ({' '.join(info['dec_delta'])})" if info['dec_delta'] else ''))
+        if info['ineligible']:
+            print(f"  Ineligible cached prints: {len(info['ineligible'])}")
+        if info['changed']:
+            print(f"  Delta bills ({len(info['changed'])}): --bill {' '.join(info['changed'])}")
+            if not (info['doc_delta'] or info['note_delta'] or info['ai_delta']):
+                print('  Only Decision classifications are missing; --decisions-only suffices for these bills.')
         else:
-            print('  Cache is up to date for all selected prints and AI summaries.')
+            print('  Cache is up to date for all selected prints, summaries, and decisions.')
         return
     if args.estimate:
-        sources, uncached_docs, ineligible = [], 0, 0
-        for code in sorted(selected):
-            b = bills[code]
-            key = digest([1, b['pdf'], b['last_updated']])
-            doc = state.read(code, 'bill', key)
-            if not doc:
-                uncached_docs += 1
-                continue
-            doc['notes'] = []
-            for note in b['notes']:
-                nkey = digest([key, note])
-                text = state.read(code, 'note-' + digest(note['url'])[:16], nkey)
-                if text:
-                    doc['notes'].append(dict(note, text=text))
-            try:
-                sources.append(evidence(b, doc))
-            except ValueError:
-                ineligible += 1
-        est = client.estimate(sources, state, refresh=args.refresh,
+        prep = collect_estimate_inputs(bills, selected, state)
+        est = client.estimate(prep['sources'], state, refresh=args.refresh,
                               short_quotes=args.short_quotes, decisions_only=args.decisions_only)
         print(f"Estimate for {len(selected)} selected bills ({est['bills']} eligible cached, "
-              f"{uncached_docs} uncached docs, {ineligible} ineligible):")
+              f"{prep['uncached_docs']} uncached docs, {prep['uncached_notes']} with uncached notes, "
+              f"{prep['ineligible']} ineligible):")
         if args.neon:
             print(f"  Neon (low, Google Search): {est['neon_calls']} calls, {est['neon_input']:,} input tokens. "
                   f"Decision: {est['decision_calls']} calls. Estimated USD ${est['low_usd']:.4f}–${est['high_usd']:.4f} "
                   "at 1k–3k output tokens per bill, excluding tool costs. Output limit 65,536 per bill.")
-            return
-        print(f"  Models: flash={client.model} (thinking={est['thinking_level']}), decision={client.decision}")
-        print(f"  Uncached calls: flash={est['flash_calls']}, decision={est['decision_calls']}")
-        print(f"  Estimated tokens: flash_in={est['flash_input_tokens']:,}, "
-              f"flash_out={est['flash_output_tokens']:,}, decision_in={est['decision_input_tokens']:,}")
-        print(f"  Estimated USD: ${est['estimated_usd']:.4f} current rate "
-              f"(${est['standard_rate_usd']:.4f} at Jan 2027 standard Flash rate)")
-        if est['oversized_decisions']:
-            print(f"  Warning: {est['oversized_decisions']} bill(s) exceed Gemini Decision context limit")
+        else:
+            print(f"  Models: flash={client.model} (thinking={est['thinking_level']}), decision={client.decision}")
+            print(f"  Uncached calls: flash={est['flash_calls']}, decision={est['decision_calls']}")
+            print(f"  Estimated tokens: flash_in={est['flash_input_tokens']:,}, "
+                  f"flash_out={est['flash_output_tokens']:,}, decision_in={est['decision_input_tokens']:,}")
+            print(f"  Estimated USD: ${est['estimated_usd']:.4f} current rate "
+                  f"(${est['standard_rate_usd']:.4f} at Jan 2027 standard Flash rate)")
+            if est['oversized_decisions']:
+                print(f"  Warning: {est['oversized_decisions']} bill(s) exceed Gemini Decision context limit")
+        if prep['uncached_docs']:
+            print(f"  Warning: {prep['uncached_docs']} selected bill(s) lack cached text and are excluded above; "
+                  "actual --ai cost will be higher. Fetch documents first without --ai for a complete estimate.")
+        if prep['uncached_notes']:
+            print(f"  Warning: {prep['uncached_notes']} cached bill(s) have uncached notes "
+                  f"({prep['uncached_matching_fiscal']} with uncached matching fiscal notes); running with --notes "
+                  "will add note tokens and invalidate cached summaries where matching fiscal notes change.")
         return
     if args.model:
         client = setup_client(args.model_family)
